@@ -544,9 +544,8 @@ class _HomeScreenState extends State<HomeScreen> {
     var cleanMac = mac.replaceAll('-', ':');
 
     // 1. Pas d'adresse MAC ? On ouvre la box pour aller la chercher.
-    if (!_validMac(cleanMac)) {
-      cleanMac = _store.get(d.id)?.mac ?? '';
-    }
+    // (Le champ de la fiche est déjà pré-rempli avec l'adresse connue : s'il
+    // est vide, c'est que l'utilisateur l'a effacée, on la recherche donc.)
     if (!_validMac(cleanMac)) {
       final found = await _openGuide<String>(GuideMode.trouverMac, d, null);
       if (found == null || !mounted) return;
