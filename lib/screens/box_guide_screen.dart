@@ -154,9 +154,14 @@ class _BoxGuideScreenState extends State<BoxGuideScreen> {
       var rows = document.querySelectorAll('tr, li, [role=row], [class*=row], [class*=item]');
       for (var i = 0; i < rows.length; i++) {
         var t = rows[i].innerText || '';
+        // On ne retient qu'une ligne qui contient UNE seule adresse IPv4 (celle
+        // de l'appareil) et UNE seule adresse MAC : sinon c'est un bloc qui
+        // regroupe plusieurs appareils, et on prendrait la mauvaise adresse.
         if (t.length < 400 && reIp.test(t)) {
-          var m = t.match(reMac);
-          if (m && m[0] !== last) { last = m[0]; send(m[0]); }
+          var ips = t.match(/\\b\\d{1,3}(\\.\\d{1,3}){3}\\b/g) || [];
+          var macs = t.match(/([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}/g) || [];
+          if (ips.length !== 1 || macs.length !== 1) continue;
+          if (macs[0] !== last) { last = macs[0]; send(macs[0]); }
           return;
         }
       }
@@ -165,7 +170,8 @@ class _BoxGuideScreenState extends State<BoxGuideScreen> {
       var n = e.target;
       for (var k = 0; k < 4 && n; k++, n = n.parentElement) {
         var t = n.innerText || '';
-        if (t.length < 200) { var m = t.match(reMac); if (m) { send(m[0]); return; } }
+        var all = t.match(/([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}/g) || [];
+        if (t.length < 200 && all.length === 1) { send(all[0]); return; }
       }
     }, true);
   } else if ('$mac') {
