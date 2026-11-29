@@ -4,6 +4,7 @@ import '../models/device.dart';
 import '../routers/box_guides.dart';
 import '../services/box_detector.dart';
 import '../services/device_store.dart';
+import '../services/own_mac.dart';
 import '../services/network_scanner.dart';
 import 'box_guide_screen.dart';
 import '../widgets/radar.dart';
@@ -543,6 +544,13 @@ class _HomeScreenState extends State<HomeScreen> {
     if (name.isNotEmpty) await _store.rename(d.id, name);
     var cleanMac = mac.replaceAll('-', ':');
 
+    // 0. Jamais l'adresse de ce téléphone : on l'oublie et on recherche.
+    final mine = await ownMacs();
+    if (mine.contains(cleanMac.toUpperCase())) {
+      await _store.setMac(d.id, '');
+      cleanMac = '';
+    }
+
     // 1. Pas d'adresse MAC ? On ouvre la box pour aller la chercher.
     // (Le champ de la fiche est déjà pré-rempli avec l'adresse connue : s'il
     // est vide, c'est que l'utilisateur l'a effacée, on la recherche donc.)
@@ -550,6 +558,15 @@ class _HomeScreenState extends State<HomeScreen> {
       final found = await _openGuide<String>(GuideMode.trouverMac, d, null);
       if (found == null || !mounted) return;
       cleanMac = found;
+      if (mine.contains(found.toUpperCase())) {
+        _showAlert(
+          'C\'est l\'adresse de ton téléphone',
+          'L\'adresse $found est celle de CE téléphone, pas celle de ${d.ip}. '
+              'Bloquer cette adresse te couperait toi-même. '
+              'Dans la box, cherche la ligne de ${d.ip} et touche SON adresse MAC.',
+        );
+        return;
+      }
     }
     await _store.setMac(d.id, cleanMac);
     if (!mounted) return;
