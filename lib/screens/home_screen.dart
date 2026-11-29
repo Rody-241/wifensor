@@ -41,9 +41,24 @@ class _HomeScreenState extends State<HomeScreen> {
     final cfg = await _store.loadRouterConfig();
     _brandId = cfg['brand'] ?? 'autre';
     _brandAuto = cfg['source'] == 'auto';
+    _mine.addAll(await ownMacs());
+    if (_store.selfMac != null) _mine.add(_store.selfMac!);
     final manual = cfg['source'] == 'manual';
     await _scan();
     if (!manual) await _detectBox();
+  }
+
+  /// Adresses MAC de ce téléphone connues (lue dans la box ou déduite).
+  final Set<String> _mine = {};
+
+  bool _isMine(String mac) =>
+      mac.isNotEmpty &&
+      (_mine.contains(mac.toUpperCase()) || mac.toUpperCase() == _store.selfMac);
+
+  Future<void> _onSelfMac(String mac) async {
+    _mine.add(mac.toUpperCase());
+    await _store.setSelfMac(mac);
+    if (mounted) setState(() {});
   }
 
   Future<void> _onBrandFromPage(String id) async {
@@ -82,6 +97,9 @@ class _HomeScreenState extends State<HomeScreen> {
         builder: (_) => BoxGuideScreen(
           guide: _guide,
           onBrandDetected: _onBrandFromPage,
+          selfIp: _net?.selfIp,
+          selfMac: _store.selfMac,
+          onSelfMac: _onSelfMac,
           gatewayIp: _gatewayIp,
           mode: mode,
           deviceIp: d.ip,
@@ -385,6 +403,9 @@ class _HomeScreenState extends State<HomeScreen> {
         builder: (_) => BoxGuideScreen(
           guide: _guide,
           onBrandDetected: _onBrandFromPage,
+          selfIp: _net?.selfIp,
+          selfMac: _store.selfMac,
+          onSelfMac: _onSelfMac,
           gatewayIp: _gatewayIp,
           mode: GuideMode.debloquer,
           deviceIp: d.ip,
@@ -433,7 +454,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _openDetails(Device d) {
     final known = _store.get(d.id);
-    final macCtrl = TextEditingController(text: d.mac ?? known?.mac ?? '');
+    final stored = d.mac ?? known?.mac ?? '';
+    final macCtrl = TextEditingController(
+        text: _isMine(stored) ? '' : stored); // jamais l'adresse de ce téléphone
     final nameCtrl = TextEditingController(text: known?.label ?? d.displayName);
 
     showModalBottomSheet<void>(
@@ -545,7 +568,7 @@ class _HomeScreenState extends State<HomeScreen> {
     var cleanMac = mac.replaceAll('-', ':');
 
     // 0. Jamais l'adresse de ce téléphone : on l'oublie et on recherche.
-    final mine = await ownMacs();
+    final mine = {...await ownMacs(), if (_store.selfMac != null) _store.selfMac!};
     if (mine.contains(cleanMac.toUpperCase())) {
       await _store.setMac(d.id, '');
       cleanMac = '';

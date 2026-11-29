@@ -8,6 +8,10 @@ import '../models/device.dart';
 class DeviceStore {
   static const _key = 'known_devices_v1';
   static const _routerKey = 'router_config_v1';
+  static const _selfKey = 'self_mac_v1';
+
+  /// Adresse MAC de CE téléphone, lue dans la page de la box.
+  String? selfMac;
 
   final Map<String, KnownDevice> _devices = {};
 
@@ -15,6 +19,7 @@ class DeviceStore {
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
+    selfMac = prefs.getString(_selfKey);
     final raw = prefs.getString(_key);
     if (raw == null) return;
     final list = jsonDecode(raw) as List<dynamic>;
@@ -87,6 +92,18 @@ class DeviceStore {
     final d = _devices[id];
     if (d == null) return;
     d.mac = mac;
+    await _save();
+  }
+
+  /// Enregistre l'adresse de ce téléphone et l'efface des fiches des autres
+  /// appareils où elle aurait été enregistrée par erreur.
+  Future<void> setSelfMac(String mac) async {
+    selfMac = mac.toUpperCase();
+    for (final d in _devices.values) {
+      if ((d.mac ?? '').toUpperCase() == selfMac) d.mac = null;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_selfKey, selfMac!);
     await _save();
   }
 

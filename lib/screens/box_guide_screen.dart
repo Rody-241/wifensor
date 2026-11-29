@@ -19,6 +19,11 @@ enum GuideMode { trouverMac, bloquer, debloquer }
 class BoxGuideScreen extends StatefulWidget {
   final BoxGuide guide;
 
+  /// IP et adresse MAC de CE téléphone (pour ne jamais les proposer).
+  final String? selfIp;
+  final String? selfMac;
+  final void Function(String mac)? onSelfMac;
+
   /// Appelé quand la page de la box révèle sa marque (ex. « airtel »).
   final void Function(String brandId)? onBrandDetected;
   final String gatewayIp;
@@ -34,6 +39,9 @@ class BoxGuideScreen extends StatefulWidget {
     required this.gatewayIp,
     required this.mode,
     required this.deviceIp,
+    this.selfIp,
+    this.selfMac,
+    this.onSelfMac,
     required this.deviceName,
     this.mac,
   });
@@ -47,6 +55,7 @@ class _BoxGuideScreenState extends State<BoxGuideScreen> {
   final _macCtrl = TextEditingController();
   int _step = 0;
   late BoxGuide _guide = widget.guide;
+  late String? _selfMac = widget.selfMac?.toUpperCase();
 
   /// Où en est l'utilisateur dans la page de la box, d'après le script :
   /// login, home, filter (page de filtrage), adding (champ MAC visible),
@@ -111,6 +120,7 @@ class _BoxGuideScreenState extends State<BoxGuideScreen> {
     final ip = widget.deviceIp.replaceAll('.', r'\\.');
     final mac = (widget.mac ?? '').replaceAll("'", '');
     final find = widget.mode == GuideMode.trouverMac;
+    final selfIpRe = (widget.selfIp ?? '').replaceAll('.', r'\\.');
     return '''
 (function(){
   if (window.__wifensor) return; window.__wifensor = 1;
@@ -123,6 +133,7 @@ class _BoxGuideScreenState extends State<BoxGuideScreen> {
   var wanted = '$mac'.toUpperCase();
   var reFilter = /filtr[a-z]* *(par )?(adresse )?mac|mac filter|liste de blocage|liste noire|blacklist|block ?list|contr[oô]le d.acc[eè]s|access control/i;
   var lastState = '';
+  var selfRe = '$selfIpRe' ? new RegExp('(^|[^0-9])$selfIpRe([^0-9]|\$)') : null;
   setInterval(function(){
     var body = document.body ? (document.body.innerText || '') : '';
     var pwd = Array.prototype.some.call(document.querySelectorAll('input[type=password]'), visible);
@@ -140,6 +151,17 @@ class _BoxGuideScreenState extends State<BoxGuideScreen> {
       if (wanted && norm(body).indexOf(wanted) >= 0) state = 'listed';
     }
     if (state !== lastState) { lastState = state; post('state:' + state); }
+    if (selfRe) {
+      var srows = document.querySelectorAll('tr, li, [role=row], [class*=row], [class*=item]');
+      for (var si = 0; si < srows.length; si++) {
+        var st = srows[si].innerText || '';
+        if (st.length < 400 && selfRe.test(st)) {
+          var sips = st.match(/\\b\\d{1,3}(\\.\\d{1,3}){3}\\b/g) || [];
+          var smacs = st.match(/([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}/g) || [];
+          if (sips.length === 1 && smacs.length === 1) { post('self:' + smacs[0].toUpperCase().replace(/-/g, ':')); break; }
+        }
+      }
+    }
     var look = (document.title + ' ' + body.slice(0, 3000) + ' ' +
       Array.prototype.map.call(document.querySelectorAll('img'), function(i){ return (i.src || '') + ' ' + (i.alt || ''); }).join(' ')).toLowerCase();
     var brands = [['airtel_zlt', /airtel|zlt/], ['canalbox', /canalbox|canal\\+/], ['tplink', /tp-?link/],
@@ -200,7 +222,17 @@ class _BoxGuideScreenState extends State<BoxGuideScreen> {
 
   void _onMessage(JavaScriptMessage msg) {
     final m = msg.message.trim();
-    if (m.startsWith('brand:')) {
+    if (m.startsWith('self:')) {
+      final mac = m.substring(5);
+      if (mac != _selfMac) {
+        _selfMac = mac;
+        widget.onSelfMac?.call(mac);
+        // L'adresse trouvée pour l'appareil était en fait la nôtre : on l'efface.
+        if (_macCtrl.text.toUpperCase() == mac && mounted) {
+          setState(() => _macCtrl.text = '');
+        }
+      }
+    } else if (m.startsWith('brand:')) {
       final id = m.substring(6);
       if (_guide.id == 'autre' && guideById(id).id == id && mounted) {
         setState(() => _guide = guideById(id));
@@ -287,6 +319,7 @@ class _BoxGuideScreenState extends State<BoxGuideScreen> {
   void _onMacFromPage(String raw) {
     if (!mounted || widget.mode != GuideMode.trouverMac) return;
     final mac = raw.trim().toUpperCase();
+    if (mac == _selfMac) return; // jamais l'adresse de ce téléphone
     if (mac == _macCtrl.text) return;
     setState(() {
       _macCtrl.text = mac;
